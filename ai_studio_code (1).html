@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>KroxEdit - Code & Note Editor</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: system-ui, -apple-system, sans-serif; background: #0d0e12; color: #e3e2e6; display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+        header { background: #14161b; padding: 12px 16px; display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #2a2e39; }
+        .logo { font-weight: bold; font-size: 18px; color: #00e5ff; display: flex; align-items: center; gap: 8px; }
+        .tabs { display: flex; background: #14161b; border-bottom: 1px solid #2a2e39; }
+        .tab { padding: 12px 24px; cursor: pointer; border-bottom: 2px solid transparent; font-weight: 500; color: #c4c6d0; }
+        .tab.active { color: #00e5ff; border-bottom-color: #00e5ff; }
+        .content { flex: 1; display: none; flex-direction: column; position: relative; }
+        .content.active { display: flex; }
+        .toolbar { padding: 8px 16px; background: #1e222b; display: flex; justify-content: space-between; align-items: center; }
+        select, input, button { background: #2a2e39; color: #fff; border: 1px solid #3f465a; padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+        button.primary { background: #00e5ff; color: #000; font-weight: bold; border: none; }
+        .editor-container { display: flex; flex: 1; overflow: hidden; font-family: monospace; }
+        .line-numbers { width: 50px; background: #14161b; color: #666; padding: 12px 8px; text-align: right; user-select: none; font-size: 13px; line-height: 20px; }
+        textarea { flex: 1; background: #181b22; color: #e3e2e6; border: none; padding: 12px; font-family: monospace; font-size: 13px; line-height: 20px; resize: none; outline: none; }
+        iframe { flex: 1; background: #fff; border: none; }
+        .console { height: 150px; background: #14161b; border-top: 1px solid #2a2e39; padding: 8px 16px; overflow-y: auto; font-family: monospace; font-size: 12px; }
+        .console-header { display: flex; justify-content: space-between; margin-bottom: 4px; font-weight: bold; color: #00e5ff; }
+        .log-item { margin-bottom: 2px; }
+        .notes-grid { padding: 16px; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; overflow-y: auto; flex: 1; }
+        .note-card { background: #181b22; border: 1px solid #2a2e39; border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div class="logo">⚡ KroxEdit</div>
+        <button class="primary" onclick="saveSnippet()">Save Snippet</button>
+    </header>
+
+    <div class="tabs">
+        <div class="tab active" onclick="switchTab(0)">Editor</div>
+        <div class="tab" onclick="switchTab(1)">Preview</div>
+        <div class="tab" onclick="switchTab(2)">Quick Notes</div>
+    </div>
+
+    <!-- 1. Editor Tab -->
+    <div class="content active" id="tab-0">
+        <div class="toolbar">
+            <select id="langSelect" onchange="changeLanguage()">
+                <option value="HTML">HTML</option>
+                <option value="JS">JavaScript</option>
+                <option value="CSS">CSS</option>
+            </select>
+            <input type="text" id="fileName" value="index.html" style="width: 200px;">
+        </div>
+        <div class="editor-container">
+            <div class="line-numbers" id="lineNums">1</div>
+            <textarea id="codeArea" oninput="updateEditor()">&lt;!DOCTYPE html&gt;
+&lt;html&gt;
+&lt;head&gt;
+    &lt;title&gt;KroxEdit Preview&lt;/title&gt;
+    &lt;style&gt;
+        body { font-family: sans-serif; background: #0d0e12; color: #fff; padding: 20px; }
+        h1 { color: #00e5ff; }
+    &lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+    &lt;h1&gt;Hello from KroxEdit! 👋&lt;/h1&gt;
+    &lt;p&gt;Edit code and check live preview instantly.&lt;/p&gt;
+    &lt;script&gt;console.log("KroxEdit initialized successfully.");&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;</textarea>
+        </div>
+    </div>
+
+    <!-- 2. Preview Tab -->
+    <div class="content" id="tab-1">
+        <iframe id="previewFrame"></iframe>
+        <div class="console">
+            <div class="console-header">
+                <span>Console Logs</span>
+                <button onclick="clearConsole()" style="padding: 2px 6px; font-size: 11px;">Clear</button>
+            </div>
+            <div id="consoleLogs"></div>
+        </div>
+    </div>
+
+    <!-- 3. Notes Tab -->
+    <div class="content" id="tab-2">
+        <div class="toolbar">
+            <button class="primary" onclick="addNote()">+ New Note</button>
+        </div>
+        <div class="notes-grid" id="notesGrid"></div>
+    </div>
+
+    <script>
+        let currentTab = 0;
+        const codeArea = document.getElementById('codeArea');
+        const lineNums = document.getElementById('lineNums');
+        const previewFrame = document.getElementById('previewFrame');
+        const consoleLogs = document.getElementById('consoleLogs');
+        let notes = JSON.parse(localStorage.getItem('krox_notes') || '[]');
+
+        function switchTab(index) {
+            document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', i === index));
+            document.querySelectorAll('.content').forEach((c, i) => c.classList.toggle('active', i === index));
+            currentTab = index;
+            if (index === 1) updatePreview();
+            if (index === 2) renderNotes();
+        }
+
+        function updateEditor() {
+            const lines = codeArea.value.split('\n').length;
+            let str = '';
+            for (let i = 1; i <= lines; i++) str += i + '<br>';
+            lineNums.innerHTML = str;
+        }
+
+        function updatePreview() {
+            const code = codeArea.value;
+            const lang = document.getElementById('langSelect').value;
+            let html = code;
+
+            if (lang === 'JS') {
+                html = `<!DOCTYPE html><html><body><script>
+                    const origLog = console.log;
+                    console.log = (...args) => { parent.addLog(args.join(' ')); origLog(...args); };
+                    try { ${code} } catch(e) { parent.addLog('ERROR: ' + e.message); }
+                <\/script></body></html>`;
+            } else if (lang === 'CSS') {
+                html = `<!DOCTYPE html><html><head><style>${code}</style></head><body><h1>CSS Preview</h1><p class="box">Sample text element</p></body></html>`;
+            }
+
+            previewFrame.srcdoc = html;
+        }
+
+        window.addLog = function(msg) {
+            const div = document.createElement('div');
+            div.className = 'log-item';
+            div.textContent = '> ' + msg;
+            consoleLogs.appendChild(div);
+            consoleLogs.scrollTop = consoleLogs.scrollHeight;
+        }
+
+        function clearConsole() {
+            consoleLogs.innerHTML = '';
+        }
+
+        function saveSnippet() {
+            localStorage.setItem('krox_saved_code', codeArea.value);
+            alert('Snippet saved locally!');
+        }
+
+        function addNote() {
+            const title = prompt('Note Title:');
+            if (!title) return;
+            const content = prompt('Note Content:');
+            notes.push({ id: Date.now(), title, content });
+            localStorage.setItem('krox_notes', JSON.stringify(notes));
+            renderNotes();
+        }
+
+        function deleteNote(id) {
+            notes = notes.filter(n => n.id !== id);
+            localStorage.setItem('krox_notes', JSON.stringify(notes));
+            renderNotes();
+        }
+
+        function renderNotes() {
+            const grid = document.getElementById('notesGrid');
+            grid.innerHTML = notes.map(n => `
+                <div class="note-card">
+                    <h3>${n.title}</h3>
+                    <p>${n.content}</p>
+                    <button onclick="deleteNote(${n.id})" style="background:#ff5252; border:none; margin-top:auto;">Delete</button>
+                </div>
+            `).join('') || '<p style="color:#777">No notes yet.</p>';
+        }
+
+        updateEditor();
+    </script>
+</body>
+</html>
